@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>ARC</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div class="top">
+    <b id="score">0</b>
+    <span id="wave">wave 1</span>
+  </div>
+  <div id="pips"><i></i><i></i><i></i></div>
+  <div id="combo"></div>
+</div>
+
+<div id="charge"><i></i></div>
+
+<div id="over" class="show">
+  <p class="kicker">one arc &middot; no guns</p>
+  <h1>ARC</h1>
+  <p class="sub">turn what comes at you back into the crowd</p>
+  <button id="go" type="button">play</button>
+  <p class="hint">move to spin &middot; click or tap to surge</p>
+</div>
+
+<script src="engine.js"></script>
+<script src="draw.js"></script>
+<script src="game.js"></script>
+<script src="loop.js"></script>
+</body>
+</html>
