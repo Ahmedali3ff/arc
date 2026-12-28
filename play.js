@@ -1,5 +1,78 @@
 // play.js - the rules: spawning, bouncing, scoring, waves
 
+// Twelve waves, written out by hand instead of worked out from the wave number.
+// Each row says how many threats come, what they are, how fast they travel, how
+// far apart they arrive and how wide a slice of sky they come from.
+//
+//   count    how many threats the wave sends
+//   shard / splitter / spark   how that count is split
+//   gap      seconds between two arrivals
+//   speed    pixels per second on a 720px arena, scaled to the real screen
+//   cone     half-width in radians of the slice they come from, centred on the top
+//
+// Waves 1 to 3 teach one thing each, 4 to 6 start pressing, 7 upwards is hard.
+const WAVES = [
+  { count: 4,  shard: 4,  splitter: 0, spark: 0, gap: 1.25, speed: 62,  cone: 0.95 },
+  { count: 6,  shard: 6,  splitter: 0, spark: 0, gap: 1.15, speed: 68,  cone: 1.45 },
+  { count: 8,  shard: 8,  splitter: 0, spark: 0, gap: 1.06, speed: 75,  cone: 2.10 },
+  { count: 10, shard: 8,  splitter: 2, spark: 0, gap: 0.98, speed: 82,  cone: 2.60 },
+  { count: 12, shard: 9,  splitter: 3, spark: 0, gap: 0.90, speed: 90,  cone: Math.PI },
+  { count: 14, shard: 10, splitter: 2, spark: 2, gap: 0.84, speed: 98,  cone: Math.PI },
+  { count: 16, shard: 11, splitter: 3, spark: 2, gap: 0.78, speed: 106, cone: Math.PI },
+  { count: 18, shard: 12, splitter: 3, spark: 3, gap: 0.72, speed: 114, cone: Math.PI },
+  { count: 20, shard: 13, splitter: 4, spark: 3, gap: 0.66, speed: 122, cone: Math.PI },
+  { count: 22, shard: 14, splitter: 4, spark: 4, gap: 0.60, speed: 131, cone: Math.PI },
+  { count: 24, shard: 15, splitter: 5, spark: 4, gap: 0.54, speed: 140, cone: Math.PI },
+  { count: 26, shard: 16, splitter: 5, spark: 5, gap: 0.48, speed: 150, cone: Math.PI }
+];
+
+// the table ends at twelve; after that the last row keeps going, a little harder each wave
+function planFor(wave) {
+  const last = WAVES[WAVES.length - 1];
+  const past = Math.max(0, wave - WAVES.length);
+  if (past === 0) return WAVES[wave - 1];
+
+  const count = last.count + past * 2;
+  const splitter = last.splitter + Math.floor(past / 2);
+  const spark = last.spark + Math.floor(past / 2);
+  return {
+    count: count,
+    shard: Math.max(0, count - splitter - spark),
+    splitter: splitter,
+    spark: spark,
+    gap: Math.max(0.34, last.gap - past * 0.03),
+    speed: Math.min(300, last.speed + past * 6),
+    cone: last.cone
+  };
+}
+
+// the wave's threats, shuffled so the types arrive mixed instead of in blocks
+function waveQueue(plan) {
+  const queue = [];
+  for (let i = 0; i < plan.shard; i++) queue.push('shard');
+  for (let i = 0; i < plan.splitter; i++) queue.push('splitter');
+  for (let i = 0; i < plan.spark; i++) queue.push('spark');
+
+  for (let i = queue.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const held = queue[i];
+    queue[i] = queue[j];
+    queue[j] = held;
+  }
+
+  // a wave always opens on a plain shard, so a splitter never arrives first
+  if (queue[0] !== 'shard') {
+    const firstShard = queue.indexOf('shard');
+    if (firstShard > 0) {
+      const held = queue[0];
+      queue[0] = queue[firstShard];
+      queue[firstShard] = held;
+    }
+  }
+
+  return queue;
+}
+
 function randomBetween(low, high) {
   return low + Math.random() * (high - low);
 }
@@ -45,27 +118,21 @@ function stepDust(dt) {
 }
 
 // one threat comes in from outside the arena, aimed at the core
-function spawnThreat() {
-  let angle = randomBetween(0, TAU);
-  if (game.wave === 1) angle = -Math.PI / 2 + randomBetween(-0.95, 0.95);
-  else if (game.wave === 2) angle = -Math.PI / 2 + randomBetween(-1.45, 1.45);
+function spawnThreat(type, plan) {
+  const angle = -Math.PI / 2 + randomBetween(-plan.cone, plan.cone);
 
   const spawnDistance = Math.min(viewWidth, viewHeight) * 0.58 + 70;
   const x = game.core.x + Math.cos(angle) * spawnDistance;
   const y = game.core.y + Math.sin(angle) * spawnDistance;
   const heading = Math.atan2(game.core.y - y, game.core.x - x);
 
-  let type = 'shard';
   let radius = 11;
-  let speed = Math.min(58 + game.wave * 13, 300) * Math.max(0.62, Math.min(viewWidth, viewHeight) / 720);
+  let speed = plan.speed * Math.max(0.62, Math.min(viewWidth, viewHeight) / 720);
 
-  const roll = Math.random();
-  if (game.wave >= 4 && roll < 0.24) {
-    type = 'splitter';
+  if (type === 'splitter') {
     radius = 17;
     speed *= 0.78;
-  } else if (game.wave >= 6 && roll > 0.8) {
-    type = 'spark';
+  } else if (type === 'spark') {
     radius = 10;
     speed *= 1.22;
   }
@@ -83,8 +150,6 @@ function spawnThreat() {
     age: 0,
     dead: false
   });
-
-  game.leftToSpawn--;
 }
 
 // a splitter breaks into two shards when it is bounced
@@ -160,18 +225,19 @@ function damageCore(threat) {
 
 function startWave() {
   game.wave++;
-  game.leftToSpawn = Math.min(3 + Math.round(game.wave * 2.2), 36);
+  game.plan = planFor(game.wave);
+  game.spawnQueue = waveQueue(game.plan);
   game.spawnDelay = 1.2;
   game.waveBanner = 1.5;
   updateHud();
 }
 
 function stepWave(dt) {
-  if (game.leftToSpawn > 0) {
+  if (game.spawnQueue.length > 0) {
     game.spawnDelay -= dt;
     if (game.spawnDelay <= 0) {
-      spawnThreat();
-      game.spawnDelay = Math.max(0.16, 1.25 - game.wave * 0.09);
+      spawnThreat(game.spawnQueue.shift(), game.plan);
+      game.spawnDelay = game.plan.gap;
     }
     return;
   }

@@ -16,7 +16,8 @@ const game = {
   combo: 0,
   comboTime: 0,
   chain: 0,
-  leftToSpawn: 0,
+  spawnQueue: [],
+  plan: null,
   spawnDelay: 0,
   slowMoment: 0,
   damageFlash: 0,
@@ -77,7 +78,8 @@ function startRun() {
   game.chain = 0;
   game.lives = 3;
   game.wave = 0;
-  game.leftToSpawn = 0;
+  game.spawnQueue = [];
+  game.plan = null;
   game.slowMoment = 0;
   game.damageFlash = 0;
   game.waveBanner = 0;

@@ -3,7 +3,7 @@
 A one-screen arcade game. You are a single glowing arc orbiting a white core in the dark.
 Everything that comes at you bounces off the arc, and the debris kills whatever it hits on the way out.
 
-No images, no libraries, no build step, no accounts. Four scripts and one stylesheet.
+No images, no libraries, no build step, no accounts. Three scripts and one stylesheet.
 
 ## Run it
 
@@ -23,8 +23,8 @@ To put it online, drag the folder into a GitHub repo and turn on GitHub Pages, o
 - A shard that hits the arc is deflected outward and becomes debris. Debris that hits another
   shard kills it and adds to your combo.
 - You have three lives. Every shard that reaches the core takes one.
-- Waves never stop. Every wave adds shards and speed. Splitters appear from wave 3 and break
-  into two when deflected. Sparks appear from wave 5 and steer toward the core.
+- Waves never stop, and each one is written out by hand. Splitters first appear in wave 4 and
+  break into two when deflected. Sparks first appear in wave 6 and steer toward the core.
 - Score is 10 plus your combo per deflect, and 25 plus combo times three per chain kill.
   A chain of three or more drops a moment of slow motion.
 
@@ -34,26 +34,29 @@ To put it online, drag the folder into a GitHub repo and turn on GitHub Pages, o
 | --- | --- |
 | `index.html` | The page: canvas, HUD, start and game-over screen. |
 | `style.css` | All the layout and type. Dark, one accent colour. |
-| `engine.js` | Canvas sizing, pointer input, particles, screen shake, the glow helper. |
-| `draw.js` | Every pixel you see: arena, enemies, trails, the arc, the core, the wave banner. |
-| `game.js` | State, waves, spawning, deflect and chain scoring, the HUD, game over. |
-| `loop.js` | The clock: physics, collisions, the wave director, the frame loop. |
+| `paint.js` | Canvas sizing, the arena, threats, trails, the arc, the core, the wave banner, particles. |
+| `play.js` | The rules: the wave table, spawning, bouncing, scoring, and the physics of a frame. |
+| `game.js` | The run: state, the HUD, the frame clock, input, start and game over. |
 
-Scripts load in that order, so `engine.js` first and `loop.js` last.
+Scripts load in that order: `paint.js`, `play.js`, `game.js`.
 
 ## Numbers worth playing with
 
-All in `game.js` and `loop.js`:
+The waves are a table, `WAVES`, at the top of `play.js`: twelve hand-written rows. Each row says
+how many threats arrive (`count`), how they are split between shards, splitters and sparks, the
+gap in seconds between two arrivals, the speed in pixels per second on a 720px arena, and `cone`,
+the half-width in radians of the slice of sky they come from, centred on the top. `cone: Math.PI`
+means they can come from anywhere.
 
-- `ARC.base` (0.62) is how wide the arc is, in radians of half-angle. Bigger is easier.
-- `CD` (2.2) is the surge cooldown in seconds; the surge widens the arc to 1.3.
-- `queue` in `nextWave()` is how many shards a wave sends: `3 + wave * 2.2`, capped at 36.
-- `sp` in `spawn()` is enemy speed: `58 + wave * 13`, capped at 300.
-- The gap between spawns in `waveLogic()` is `1.25 - wave * 0.09`, never under 0.16.
-- Wave 1 sends its shards from the side the arc starts facing, wave 2 from a wider spread;
-  from wave 3 they come from anywhere.
-- Splitters appear from wave 4, sparks from wave 6.
-- `hp` starts at 3.
+Past wave twelve, `planFor()` keeps the last row and adds two threats, a little speed and a
+shorter gap each wave, so the table stays readable and the game still never ends.
+
+The rest of the knobs, all in `game.js`:
+
+- `SHIELD_BASE_HALF` (0.62) is how wide the arc is, in radians of half-angle. Bigger is easier.
+- `SURGE_COOLDOWN` (2.2) is the surge cooldown in seconds. A surge widens the arc to
+  `SURGE_WIDTH` (1.3) for `SURGE_SECONDS` (0.22).
+- `lives` starts at 3.
 
 ## Honest note
 
