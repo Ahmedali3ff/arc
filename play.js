@@ -1,0 +1,281 @@
+// play.js - the rules: spawning, bouncing, scoring, waves
+
+function randomBetween(low, high) {
+  return low + Math.random() * (high - low);
+}
+
+// shortest signed turn from one angle to another, in radians
+function shortestTurn(from, to) {
+  let turn = (to - from + Math.PI) % TAU;
+  if (turn < 0) turn += TAU;
+  return turn - Math.PI;
+}
+
+function kick(amount) {
+  game.shake = Math.min(28, game.shake + amount);
+}
+
+function spawnDust(x, y, count, color, speed, size) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * TAU;
+    const push = randomBetween(speed * 0.25, speed);
+    game.dust.push({
+      x: x,
+      y: y,
+      vx: Math.cos(angle) * push,
+      vy: Math.sin(angle) * push,
+      life: 1,
+      decay: randomBetween(0.7, 2),
+      color: color,
+      size: size * randomBetween(0.6, 1.5)
+    });
+  }
+}
+
+function stepDust(dt) {
+  for (let i = game.dust.length - 1; i >= 0; i--) {
+    const speck = game.dust[i];
+    speck.x += speck.vx * dt;
+    speck.y += speck.vy * dt;
+    speck.vx *= 0.94;
+    speck.vy *= 0.94;
+    speck.life -= dt * speck.decay;
+    if (speck.life <= 0) game.dust.splice(i, 1);
+  }
+}
+
+// one threat comes in from outside the arena, aimed at the core
+function spawnThreat() {
+  let angle = randomBetween(0, TAU);
+  if (game.wave === 1) angle = -Math.PI / 2 + randomBetween(-0.95, 0.95);
+  else if (game.wave === 2) angle = -Math.PI / 2 + randomBetween(-1.45, 1.45);
+
+  const spawnDistance = Math.min(viewWidth, viewHeight) * 0.58 + 70;
+  const x = game.core.x + Math.cos(angle) * spawnDistance;
+  const y = game.core.y + Math.sin(angle) * spawnDistance;
+  const heading = Math.atan2(game.core.y - y, game.core.x - x);
+
+  let type = 'shard';
+  let radius = 11;
+  let speed = Math.min(58 + game.wave * 13, 300) * Math.max(0.62, Math.min(viewWidth, viewHeight) / 720);
+
+  const roll = Math.random();
+  if (game.wave >= 4 && roll < 0.24) {
+    type = 'splitter';
+    radius = 17;
+    speed *= 0.78;
+  } else if (game.wave >= 6 && roll > 0.8) {
+    type = 'spark';
+    radius = 10;
+    speed *= 1.22;
+  }
+
+  game.threats.push({
+    x: x,
+    y: y,
+    vx: Math.cos(heading) * speed,
+    vy: Math.sin(heading) * speed,
+    r: radius,
+    type: type,
+    rot: randomBetween(0, TAU),
+    spin: randomBetween(-3, 3),
+    life: 1.9,
+    age: 0,
+    dead: false
+  });
+
+  game.leftToSpawn--;
+}
+
+// a splitter breaks into two shards when it is bounced
+function crackThreat(threat) {
+  const outward = Math.atan2(threat.y - game.core.y, threat.x - game.core.x);
+  for (let i = 0; i < 2; i++) {
+    const angle = outward + Math.PI + (i ? 0.55 : -0.55);
+    game.threats.push({
+      x: threat.x,
+      y: threat.y,
+      vx: Math.cos(angle) * 115,
+      vy: Math.sin(angle) * 115,
+      r: 8,
+      type: 'shard',
+      rot: randomBetween(0, TAU),
+      spin: randomBetween(-4, 4),
+      life: 1.9,
+      age: 0.2,
+      dead: false
+    });
+  }
+  spawnDust(threat.x, threat.y, 12, '#ff8b3b', 240, 4);
+}
+
+// the shield turns a threat into debris, and the debris is what kills
+function bounceOffShield(threat, nx, ny) {
+  const along = threat.vx * nx + threat.vy * ny;
+  threat.vx = (threat.vx - 2 * along * nx) * 1.15;
+  threat.vy = (threat.vy - 2 * along * ny) * 1.15;
+
+  if (threat.type === 'splitter') crackThreat(threat);
+
+  threat.type = 'debris';
+  threat.life = 1.9;
+  threat.spin *= 4;
+
+  game.combo++;
+  game.comboTime = 2.6;
+  game.hitGlow = 1;
+  game.score += 10 + game.combo;
+
+  spawnDust(threat.x, threat.y, 9, '#5ef0ff', 250, 3);
+  kick(4);
+  updateHud();
+}
+
+function killThreat(threat) {
+  threat.dead = true;
+  game.combo++;
+  game.comboTime = 2.6;
+  game.chain++;
+  game.score += 25 + game.combo * 3;
+
+  spawnDust(threat.x, threat.y, 14, threat.type === 'splitter' ? '#ff8b3b' : '#ff3b6b', 300, 4);
+  kick(6);
+
+  if (game.chain >= 3 && game.slowMoment <= 0) game.slowMoment = 0.42;
+  updateHud();
+}
+
+function damageCore(threat) {
+  game.lives--;
+  game.combo = 0;
+  game.comboTime = 0;
+  game.chain = 0;
+  game.damageFlash = 1;
+  kick(20);
+  spawnDust(threat.x, threat.y, 26, '#ff3b6b', 400, 5);
+  updateHud();
+
+  if (game.lives <= 0) endRun();
+}
+
+function startWave() {
+  game.wave++;
+  game.leftToSpawn = Math.min(3 + Math.round(game.wave * 2.2), 36);
+  game.spawnDelay = 1.2;
+  game.waveBanner = 1.5;
+  updateHud();
+}
+
+function stepWave(dt) {
+  if (game.leftToSpawn > 0) {
+    game.spawnDelay -= dt;
+    if (game.spawnDelay <= 0) {
+      spawnThreat();
+      game.spawnDelay = Math.max(0.16, 1.25 - game.wave * 0.09);
+    }
+    return;
+  }
+
+  const stillFlying = game.threats.some(function (threat) { return threat.type !== 'debris'; });
+  if (!stillFlying) startWave();
+}
+
+function stepPlay(dt) {
+  // the shield follows the pointer smoothly instead of snapping to it
+  game.shield.angle += shortestTurn(game.shield.angle, game.aim) * Math.min(1, dt * 16);
+  game.shield.cooldown = Math.max(0, game.shield.cooldown - dt);
+
+  if (game.surge) {
+    game.surge = false;
+    if (game.shield.cooldown <= 0) {
+      game.shield.cooldown = SURGE_COOLDOWN;
+      game.shield.boost = SURGE_SECONDS;
+      kick(3);
+      spawnDust(
+        game.core.x + Math.cos(game.shield.angle) * game.shield.radius,
+        game.core.y + Math.sin(game.shield.angle) * game.shield.radius,
+        16, '#b6f8ff', 280, 3
+      );
+      updateHud();
+    }
+  }
+
+  if (game.shield.boost > 0) {
+    game.shield.boost -= dt;
+    game.shield.half += (SURGE_WIDTH - game.shield.half) * Math.min(1, dt * 22);
+  } else {
+    game.shield.half += (game.shield.baseHalf - game.shield.half) * Math.min(1, dt * 10);
+  }
+
+  if (game.comboTime > 0) {
+    game.comboTime -= dt;
+    if (game.comboTime <= 0) {
+      game.combo = 0;
+      game.chain = 0;
+      updateHud();
+    }
+  }
+
+  game.damageFlash = Math.max(0, game.damageFlash - dt * 3.2);
+  game.hitGlow = Math.max(0, game.hitGlow - dt * 3.2);
+  game.waveBanner = Math.max(0, game.waveBanner - dt);
+  game.time += dt;
+
+  for (let i = 0; i < game.threats.length; i++) {
+    const threat = game.threats[i];
+    threat.rot += threat.spin * dt;
+    threat.age = (threat.age || 1) + dt;
+
+    // sparks steer themselves at the core
+    if (threat.type === 'spark') {
+      const pull = Math.atan2(game.core.y - threat.y, game.core.x - threat.x);
+      threat.vx += Math.cos(pull) * 95 * dt;
+      threat.vy += Math.sin(pull) * 95 * dt;
+      const current = Math.hypot(threat.vx, threat.vy) || 1;
+      const capped = Math.min(current, 330);
+      threat.vx = threat.vx / current * capped;
+      threat.vy = threat.vy / current * capped;
+    }
+
+    threat.x += threat.vx * dt;
+    threat.y += threat.vy * dt;
+
+    const dx = threat.x - game.core.x;
+    const dy = threat.y - game.core.y;
+    const distanceToCore = Math.hypot(dx, dy) || 1;
+
+    // debris only kills other threats, it never hits the core
+    if (threat.type === 'debris') {
+      threat.life -= dt;
+      if (threat.life <= 0 || distanceToCore > Math.max(viewWidth, viewHeight) * 0.8) {
+        threat.dead = true;
+        continue;
+      }
+      for (let j = 0; j < game.threats.length; j++) {
+        const other = game.threats[j];
+        if (other === threat || other.dead || other.type === 'debris') continue;
+        if (Math.hypot(other.x - threat.x, other.y - threat.y) < other.r + 8) {
+          killThreat(other);
+          threat.life = Math.min(threat.life, 1.1);
+        }
+      }
+      continue;
+    }
+
+    const offset = Math.abs(shortestTurn(game.shield.angle, Math.atan2(dy, dx)));
+    const touchingShield = Math.abs(distanceToCore - game.shield.radius) < 20;
+    const insideArc = offset < game.shield.half + threat.r / game.shield.radius;
+
+    if (touchingShield && insideArc) {
+      bounceOffShield(threat, dx / distanceToCore, dy / distanceToCore);
+      continue;
+    }
+
+    if (distanceToCore < game.core.r + threat.r) {
+      damageCore(threat);
+      threat.dead = true;
+    }
+  }
+
+  game.threats = game.threats.filter(function (threat) { return !threat.dead; });
+}
