@@ -1,9 +1,45 @@
-// game.js - the arc, the shards, the waves
-const CORE = { x: 0, y: 0, r: 30 };
-const ARC = { r: 160, a: -Math.PI / 2, half: 0.62, base: 0.62, cool: 0, boost: 0 };
-const CD = 2.2;
+// game.js - the state of the run, the HUD, and the frame clock
 
-const el = {
+const SURGE_COOLDOWN = 2.2;   // seconds between surges
+const SURGE_SECONDS = 0.22;   // how long the shield stays wide
+const SURGE_WIDTH = 1.3;      // shield half-angle while surging
+const SHIELD_BASE_HALF = 0.62;
+
+// everything about the current run lives in here
+const game = {
+  state: 'menu',        // 'menu', 'playing' or 'over'
+  time: 0,
+  score: 0,
+  best: 0,
+  wave: 0,
+  lives: 3,
+  combo: 0,
+  comboTime: 0,
+  chain: 0,
+  leftToSpawn: 0,
+  spawnDelay: 0,
+  slowMoment: 0,
+  damageFlash: 0,
+  waveBanner: 0,
+  hitGlow: 0,
+  shake: 0,
+  aim: -Math.PI / 2,
+  surge: false,
+  core: { x: 0, y: 0, r: 30 },
+  shield: {
+    radius: 160,
+    angle: -Math.PI / 2,
+    half: SHIELD_BASE_HALF,
+    baseHalf: SHIELD_BASE_HALF,
+    cooldown: 0,
+    boost: 0
+  },
+  threats: [],
+  dust: [],
+  clock: 0
+};
+
+const elements = {
   score: document.getElementById('score'),
   wave: document.getElementById('wave'),
   combo: document.getElementById('combo'),
@@ -12,128 +48,108 @@ const el = {
   over: document.getElementById('over')
 };
 
-let enemies = [], score = 0, best = 0, combo = 0, comboT = 0, chain = 0;
-let wave = 1, hp = 3, queue = 0, spawnT = 0, slow = 0, flash = 0, banner = 0;
-let running = false, clock = 0, hitGlow = 0, tsec = 0;
-
+// the arena is always centred, and the shield scales with the smaller side
 function layout() {
-  CORE.x = W / 2;
-  CORE.y = H / 2;
-  ARC.r = clamp(Math.min(W, H) * 0.33, 96, 240);
+  game.core.x = viewWidth / 2;
+  game.core.y = viewHeight / 2;
+  game.shield.radius = clamp(Math.min(viewWidth, viewHeight) * 0.33, 96, 240);
 }
-layout();
+
+function updateHud() {
+  elements.score.textContent = game.score;
+  elements.wave.textContent = 'wave ' + game.wave;
+
+  for (let i = 0; i < elements.pips.length; i++) {
+    elements.pips[i].classList.toggle('on', i < game.lives);
+  }
+
+  elements.charge.style.transform = 'scaleX(' + (1 - game.shield.cooldown / SURGE_COOLDOWN) + ')';
+  elements.combo.textContent = game.combo > 1 ? 'x' + game.combo : '';
+  elements.combo.classList.toggle('live', game.combo > 1);
+}
+
+function startRun() {
+  game.threats.length = 0;
+  game.dust.length = 0;
+  game.score = 0;
+  game.combo = 0;
+  game.comboTime = 0;
+  game.chain = 0;
+  game.lives = 3;
+  game.wave = 0;
+  game.leftToSpawn = 0;
+  game.slowMoment = 0;
+  game.damageFlash = 0;
+  game.waveBanner = 0;
+  game.shield.angle = -Math.PI / 2;
+  game.shield.half = game.shield.baseHalf;
+  game.shield.cooldown = 0;
+  game.shield.boost = 0;
+
+  elements.over.classList.remove('show');
+  game.state = 'playing';
+
+  startWave();
+  updateHud();
+}
+
+function endRun() {
+  game.state = 'over';
+  game.best = Math.max(game.best, game.score);
+
+  // same screen text as before: the run-over panel is plain text with no styling
+  elements.over.innerHTML =
+    ' run over ' +
+    ' ' + game.score + ' ' +
+    ' wave ' + game.wave + ' · best ' + game.best + ' ' +
+    ' the arc only ever turns what is already coming at you ' +
+    ' again ' +
+    ' move to spin · click or tap to surge ';
+
+  elements.over.classList.add('show');
+}
+
+// pointer and keys only set intent, the loop decides what to do with it
+function aimAt(event) {
+  const box = canvas.getBoundingClientRect();
+  game.aim = Math.atan2(event.clientY - box.top - viewHeight / 2, event.clientX - box.left - viewWidth / 2);
+}
+
+function frame(now) {
+  if (!game.clock) game.clock = now;
+  const dt = Math.min(0.05, (now - game.clock) / 1000);
+  game.clock = now;
+
+  const timeScale = game.slowMoment > 0 ? 0.35 : 1;
+  game.slowMoment = Math.max(0, game.slowMoment - dt);
+  game.shake *= Math.pow(0.0015, dt);
+
+  if (game.state === 'playing') {
+    stepPlay(dt * timeScale);
+    stepWave(dt * timeScale);
+  }
+
+  stepDust(dt * timeScale);
+  paint();
+  requestAnimationFrame(frame);
+}
+
+canvas.addEventListener('pointermove', aimAt);
+canvas.addEventListener('pointerdown', function (event) {
+  aimAt(event);
+  game.surge = true;
+});
+window.addEventListener('keydown', function (event) {
+  if (event.key === ' ' || event.key === 'Enter') {
+    game.surge = true;
+    event.preventDefault();
+  }
+});
+elements.over.addEventListener('click', function (event) {
+  if (event.target.id === 'go') startRun();
+});
 window.addEventListener('resize', layout);
 
-function hud() {
-  el.score.textContent = score;
-  el.wave.textContent = 'wave ' + wave;
-  for (let i = 0; i < el.pips.length; i++) el.pips[i].classList.toggle('on', i < hp);
-  el.charge.style.transform = 'scaleX(' + (1 - ARC.cool / CD) + ')';
-  el.combo.textContent = combo > 1 ? 'x' + combo : '';
-  el.combo.classList.toggle('live', combo > 1);
-}
-
-function reset() {
-  enemies.length = 0;
-  parts.length = 0;
-  score = 0; combo = 0; comboT = 0; chain = 0; hp = 3; wave = 0;
-  queue = 0; slow = 0; flash = 0; banner = 0;
-  ARC.a = -Math.PI / 2; ARC.half = ARC.base; ARC.cool = 0; ARC.boost = 0;
-  el.over.classList.remove('show');
-  running = true;
-  nextWave();
-  hud();
-}
-
-function nextWave() {
-  wave++;
-  queue = Math.min(3 + Math.round(wave * 2.2), 36);
-  spawnT = 1.2;
-  banner = 1.5;
-  hud();
-}
-
-function spawn() {
-  let a = rand(0, TAU);
-  if (wave === 1) a = -Math.PI / 2 + rand(-0.95, 0.95);
-  else if (wave === 2) a = -Math.PI / 2 + rand(-1.45, 1.45);
-  const d = Math.min(W, H) * 0.58 + 70;
-  const x = CORE.x + Math.cos(a) * d;
-  const y = CORE.y + Math.sin(a) * d;
-  const ang = Math.atan2(CORE.y - y, CORE.x - x);
-  let type = 'shard', r = 11, sp = Math.min(58 + wave * 13, 300) * Math.max(0.62, Math.min(W, H) / 720);
-  const roll = R();
-  if (wave >= 4 && roll < 0.24) { type = 'splitter'; r = 17; sp *= 0.78; }
-  else if (wave >= 6 && roll > 0.8) { type = 'spark'; r = 10; sp *= 1.22; }
-  enemies.push({
-    x: x, y: y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
-    r: r, type: type, rot: rand(0, TAU), spin: rand(-3, 3), life: 1.9, age: 0, dead: false
-  });
-  queue--;
-}
-
-function split(e) {
-  const a = Math.atan2(e.y - CORE.y, e.x - CORE.x);
-  for (let i = 0; i < 2; i++) {
-    const ang = a + Math.PI + (i ? 0.55 : -0.55);
-    enemies.push({
-      x: e.x, y: e.y,
-      vx: Math.cos(ang) * 115, vy: Math.sin(ang) * 115,
-      r: 8, type: 'shard', rot: rand(0, TAU), spin: rand(-4, 4), life: 1.9, age: 0.2, dead: false
-    });
-  }
-  burst(e.x, e.y, 12, '#ff8b3b', 240, 4);
-}
-
-function deflect(e, nx, ny) {
-  const dot = e.vx * nx + e.vy * ny;
-  e.vx = (e.vx - 2 * dot * nx) * 1.15;
-  e.vy = (e.vy - 2 * dot * ny) * 1.15;
-  if (e.type === 'splitter') split(e);
-  e.type = 'debris';
-  e.life = 1.9;
-  e.spin *= 4;
-  combo++; comboT = 2.6;
-  hitGlow = 1;
-  score += 10 + combo;
-  burst(e.x, e.y, 9, '#5ef0ff', 250, 3);
-  kick(4);
-  hud();
-}
-
-function kill(o) {
-  o.dead = true;
-  combo++; comboT = 2.6; chain++;
-  score += 25 + combo * 3;
-  burst(o.x, o.y, 14, o.type === 'splitter' ? '#ff8b3b' : '#ff3b6b', 300, 4);
-  kick(6);
-  if (chain >= 3 && slow <= 0) slow = 0.42;
-  hud();
-}
-
-function hitCore(e) {
-  hp--;
-  combo = 0; comboT = 0; chain = 0;
-  flash = 1;
-  kick(20);
-  burst(e.x, e.y, 26, '#ff3b6b', 400, 5);
-  hud();
-  if (hp <= 0) gameOver();
-}
-
-function gameOver() {
-  running = false;
-  best = Math.max(best, score);
-  el.over.innerHTML =
-    '<p class="kicker">run over</p>' +
-    '<h1>' + score + '</h1>' +
-    '<p class="over-line">wave ' + wave + ' &middot; best ' + best + '</p>' +
-    '<p class="sub">the arc only ever turns what is already coming at you</p>' +
-    '<button id="go" type="button">again</button>' +
-    '<p class="hint">move to spin &middot; click or tap to surge</p>';
-  el.over.classList.add('show');
-}
-
-el.over.addEventListener('click', function (e) {
-  if (e.target.id === 'go') reset();
-});
+layout();
+updateHud();
+requestAnimationFrame(frame);
