@@ -11,7 +11,7 @@ const game = {
   time: 0,
   score: 0,
   best: 0,
-  wave: 0,
+  wave: 1,
   lives: 3,
   combo: 0,
   comboTime: 0,
@@ -97,14 +97,13 @@ function endRun() {
   game.state = 'over';
   game.best = Math.max(game.best, game.score);
 
-  // same screen text as before: the run-over panel is plain text with no styling
   elements.over.innerHTML =
-    ' run over ' +
-    ' ' + game.score + ' ' +
-    ' wave ' + game.wave + ' · best ' + game.best + ' ' +
-    ' the arc only ever turns what is already coming at you ' +
-    ' again ' +
-    ' move to spin · click or tap to surge ';
+    '<p class="kicker">run over</p>' +
+    '<h1>' + game.score + '</h1>' +
+    '<p class="sub">wave ' + game.wave + ' &middot; best ' + game.best + '</p>' +
+    '<p class="over-line">the arc only ever turns what is already coming at you</p>' +
+    '<button id="go" type="button">again</button>' +
+    '<p class="hint">move to spin &middot; click or tap to surge</p>';
 
   elements.over.classList.add('show');
 }
