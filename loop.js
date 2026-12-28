@@ -13,7 +13,7 @@ function update(dt) {
       hud();
     }
   }
-  if (ARC.boost > 0) { ARC.boost -= dt; ARC.half += (0.95 - ARC.half) * Math.min(1, dt * 22); }
+  if (ARC.boost > 0) { ARC.boost -= dt; ARC.half += (1.3 - ARC.half) * Math.min(1, dt * 22); }
   else ARC.half += (ARC.base - ARC.half) * Math.min(1, dt * 10);
 
   if (comboT > 0) { comboT -= dt; if (comboT <= 0) { combo = 0; chain = 0; hud(); } }
@@ -75,7 +75,7 @@ function waveLogic(dt) {
     spawnT -= dt;
     if (spawnT <= 0) {
       spawn();
-      spawnT = Math.max(0.14, 0.6 - wave * 0.03);
+      spawnT = Math.max(0.16, 1.25 - wave * 0.09);
     }
   } else if (!enemies.some(function (e) { return e.type !== 'debris'; })) {
     nextWave();

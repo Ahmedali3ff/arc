@@ -45,10 +45,14 @@ Scripts load in that order, so `engine.js` first and `loop.js` last.
 
 All in `game.js` and `loop.js`:
 
-- `ARC.base` (0.34) is how wide the arc is, in radians of half-angle. Bigger is easier.
-- `CD` (2.2) is the surge cooldown in seconds.
-- `queue` in `nextWave()` is how many shards a wave sends.
-- `sp` in `spawn()` is enemy speed; it already scales with the wave number.
+- `ARC.base` (0.62) is how wide the arc is, in radians of half-angle. Bigger is easier.
+- `CD` (2.2) is the surge cooldown in seconds; the surge widens the arc to 1.3.
+- `queue` in `nextWave()` is how many shards a wave sends: `3 + wave * 2.2`, capped at 36.
+- `sp` in `spawn()` is enemy speed: `58 + wave * 13`, capped at 300.
+- The gap between spawns in `waveLogic()` is `1.25 - wave * 0.09`, never under 0.16.
+- Wave 1 sends its shards from the side the arc starts facing, wave 2 from a wider spread;
+  from wave 3 they come from anywhere.
+- Splitters appear from wave 4, sparks from wave 6.
 - `hp` starts at 3.
 
 ## Honest note

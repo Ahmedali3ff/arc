@@ -1,6 +1,6 @@
 // game.js - the arc, the shards, the waves
 const CORE = { x: 0, y: 0, r: 30 };
-const ARC = { r: 160, a: -Math.PI / 2, half: 0.34, base: 0.34, cool: 0, boost: 0 };
+const ARC = { r: 160, a: -Math.PI / 2, half: 0.62, base: 0.62, cool: 0, boost: 0 };
 const CD = 2.2;
 
 const el = {
@@ -47,22 +47,24 @@ function reset() {
 
 function nextWave() {
   wave++;
-  queue = Math.min(6 + wave * 3, 40);
-  spawnT = 0.6;
+  queue = Math.min(3 + Math.round(wave * 2.2), 36);
+  spawnT = 1.2;
   banner = 1.5;
   hud();
 }
 
 function spawn() {
-  const a = rand(0, TAU);
+  let a = rand(0, TAU);
+  if (wave === 1) a = -Math.PI / 2 + rand(-0.95, 0.95);
+  else if (wave === 2) a = -Math.PI / 2 + rand(-1.45, 1.45);
   const d = Math.min(W, H) * 0.58 + 70;
   const x = CORE.x + Math.cos(a) * d;
   const y = CORE.y + Math.sin(a) * d;
   const ang = Math.atan2(CORE.y - y, CORE.x - x);
-  let type = 'shard', r = 11, sp = Math.min(110 + wave * 8, 300) * Math.max(0.62, Math.min(W, H) / 720);
+  let type = 'shard', r = 11, sp = Math.min(58 + wave * 13, 300) * Math.max(0.62, Math.min(W, H) / 720);
   const roll = R();
-  if (wave >= 3 && roll < 0.24) { type = 'splitter'; r = 17; sp *= 0.78; }
-  else if (wave >= 5 && roll > 0.8) { type = 'spark'; r = 10; sp *= 1.22; }
+  if (wave >= 4 && roll < 0.24) { type = 'splitter'; r = 17; sp *= 0.78; }
+  else if (wave >= 6 && roll > 0.8) { type = 'spark'; r = 10; sp *= 1.22; }
   enemies.push({
     x: x, y: y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
     r: r, type: type, rot: rand(0, TAU), spin: rand(-3, 3), life: 1.9, age: 0, dead: false
